@@ -808,6 +808,8 @@ table.rank tr.cur td{background:var(--sel)}
 
 
 
+
+
 /* marks:start */
 #mkPanel{position:absolute;top:10px;right:10px;z-index:1550;width:330px;max-height:calc(100% - 20px);overflow:auto;background:#fff;border:1px solid #b9c3ce;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.22);font-size:12px;display:none}
 #mkPanel .hd{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
@@ -1363,6 +1365,8 @@ const lyrPrioM=prioLayer('prioM','Medium Priority Area','Medium',10);
 
 
 
+
+
 /* ================= Marked locations (shared) ================= */
 const MK={items:[], mode:'local', db:null, auth:null, user:null, unsub:null, color:'#e31a1c', w:3, dash:false, labels:true, editing:null, draft:null, msg:''};
 const MK_KEY='nbs_marks_v1';
@@ -1538,6 +1542,14 @@ function mkOpen(){ document.getElementById('mkPanel').style.display='block'; if(
   document.getElementById('bMark').onclick=()=>{ if(p.style.display==='block'){ p.style.display='none'; mkFormClose(); } else mkOpen(); };
 })();
 setTimeout(mkInit,0);
+/* auto-update: reload once when a newer build is deployed (GitHub Pages lets browsers keep old copies) */
+const NBS_BUILD='20261207201705';
+(function nbsUpdateCheck(){ const chk=()=>fetch('version.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).then(v=>{
+    if(!v||!v.build||v.build===NBS_BUILD) return; let done=null; try{ done=sessionStorage.getItem('nbsReload'); }catch(e){}
+    if(done===v.build) return; try{ sessionStorage.setItem('nbsReload',v.build); }catch(e){}
+    const md=document.getElementById('expModal'); if(MK.editing||EXP.mk||(md&&md.style.display==='flex')){ toast('A newer version of this viewer is available. Press Ctrl+F5 to load it.',0); return; }
+    location.replace(location.pathname+'?v='+v.build+location.hash); }).catch(()=>{});
+  chk(); setInterval(chk,10*60*1000); })();
 /* ================= end marked locations ================= */
 
 /* ================= Map export (print layout) ================= */
