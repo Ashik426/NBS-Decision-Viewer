@@ -807,6 +807,7 @@ table.rank tr.cur td{background:var(--sel)}
 
 
 
+
 /* marks:start */
 #mkPanel{position:absolute;top:10px;right:10px;z-index:1550;width:330px;max-height:calc(100% - 20px);overflow:auto;background:#fff;border:1px solid #b9c3ce;border-radius:6px;box-shadow:0 4px 18px rgba(0,0,0,.22);font-size:12px;display:none}
 #mkPanel .hd{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#fff;z-index:1}
@@ -1361,6 +1362,7 @@ const lyrPrioM=prioLayer('prioM','Medium Priority Area','Medium',10);
 
 
 
+
 /* ================= Marked locations (shared) ================= */
 const MK={items:[], mode:'local', db:null, auth:null, user:null, unsub:null, color:'#e31a1c', w:3, dash:false, labels:true, editing:null, draft:null, msg:''};
 const MK_KEY='nbs_marks_v1';
@@ -1411,8 +1413,9 @@ lyrMarks.exportExtra=(ctx,P,k,S,ext)=>{ if(!MK.labels) return; const fs=Math.max
 function mkLocalLoad(){ try{ return JSON.parse(localStorage.getItem(MK_KEY)||'[]'); }catch(e){ return []; } }
 function mkLocalSave(arr){ try{ localStorage.setItem(MK_KEY,JSON.stringify(arr)); return true; }catch(e){ toast('Could not save in this browser: '+e.message); return false; } }
 function mkFromDoc(id,d){ let geom=d.geom; if(typeof geom==='string'){ try{ geom=JSON.parse(geom); }catch(e){ return null; } }
-  return {id,name:d.name||'',type:d.type,geom,color:d.color||'#e31a1c',w:d.w||3,dash:!!d.dash,note:d.note||'',union:d.union||'',upazila:d.upazila||'',district:d.district||'',by:d.by||'',created:d.created||'',updated:d.updated||''}; }
-function mkToDoc(it){ return {name:it.name,type:it.type,geom:JSON.stringify(it.geom),color:it.color,w:it.w,dash:!!it.dash,note:it.note||'',union:it.union||'',upazila:it.upazila||'',district:it.district||'',by:it.by||'',created:it.created||'',updated:it.updated||''}; }
+  return {id,name:d.name||'',type:d.type,geom,color:d.color||'#e31a1c',w:d.w||3,dash:!!d.dash,note:d.note||'',union:d.union||'',upazila:d.upazila||'',district:d.district||'',by:d.by||'',uid:d.uid||'',created:d.created||'',updated:d.updated||''}; }
+function mkToDoc(it){ return {name:it.name,type:it.type,geom:JSON.stringify(it.geom),color:it.color,w:it.w,dash:!!it.dash,note:it.note||'',union:it.union||'',upazila:it.upazila||'',district:it.district||'',by:it.by||'',created:it.created||'',updated:it.updated||'',
+    lat:+mkCenter(it)[0], lng:+mkCenter(it)[1], uid:(MK.user&&MK.user.uid)||it.uid||''}; }
 function mkLoadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('could not load '+src)); document.head.appendChild(s); }); }
 async function mkInit(){ MK.items=mkLocalLoad().map(d=>mkFromDoc(d.id,d)).filter(Boolean); mkRedraw();
   try{ await mkLoadScript('firebase-config.js?v='+Date.now()); }catch(e){}
@@ -1426,18 +1429,19 @@ async function mkInit(){ MK.items=mkLocalLoad().map(d=>mkFromDoc(d.id,d)).filter
     else { MK.db=firebase.firestore(); MK.unsub=MK.db.collection('marks').onSnapshot(snap=>got(snap.docs.map(d=>mkFromDoc(d.id,d.data()))),bad); }
   }catch(e){ console.error(e); MK.mode='local'; MK.msg='Shared database not reachable ('+e.message+'). Marks are saved in this browser for now.'; }
   mkStatus(); }
+function mkErrText(e,what){ const m=String(e&&(e.code||e.message)||e); if(/permission|denied/i.test(m)) return what==='save'?'The shared database refused this mark (permission denied). Sign out and sign in again; if it still fails, the database rules need checking.':`You can only ${what} marks you created yourself (the database rules allow only the person who made a mark to ${what} it).`; return `Could not ${what} the mark: ${m}`; }
 function mkCanEdit(){ return MK.mode==='local'||!!MK.user; }
 async function mkSaveItem(it){ const now=new Date().toISOString(); it.updated=now; if(!it.created) it.created=now;
   if(MK.mode==='cloud'){ if(!MK.user){ toast('Sign in first to save to the shared database.'); return false; } if(!it.by) it.by=MK.user.displayName||MK.user.email||'';
     const show=()=>{ const i=MK.items.findIndex(x=>x.id===it.id); if(i>=0) MK.items[i]=Object.assign({},it); else MK.items.push(Object.assign({},it)); mkRedraw(); };
     try{ if(MK.rt){ if(it.id) await MK.ref.child(it.id).set(mkToDoc(it)); else { const r=MK.ref.push(); await r.set(mkToDoc(it)); it.id=r.key; } show(); return true; }
       if(it.id) await MK.db.collection('marks').doc(it.id).set(mkToDoc(it)); else { const r=await MK.db.collection('marks').add(mkToDoc(it)); it.id=r.id; } show(); return true; }
-    catch(e){ toast('Save failed: '+e.message,7000); return false; } }
+    catch(e){ MK.lastErr=mkErrText(e,it.id?'change':'save'); toast(MK.lastErr,10000); return false; } }
   if(!it.id){ it.id='L'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); MK.items.push(it); }
   else { const i=MK.items.findIndex(x=>x.id===it.id); if(i>=0) MK.items[i]=it; }
   mkLocalSave(MK.items.map(x=>Object.assign({id:x.id},mkToDoc(x)))); mkRedraw(); return true; }
 async function mkDelete(it){ if(!confirm(`Delete the marked location "${it.name}"? This cannot be undone.`)) return;
-  if(MK.mode==='cloud'){ if(!MK.user){ toast('Sign in first.'); return; } try{ if(MK.rt) await MK.ref.child(it.id).remove(); else await MK.db.collection('marks').doc(it.id).delete(); map.closePopup(); }catch(e){ toast('Delete failed: '+e.message,7000); } return; }
+  if(MK.mode==='cloud'){ if(!MK.user){ toast('Sign in first.'); return; } try{ if(MK.rt) await MK.ref.child(it.id).remove(); else await MK.db.collection('marks').doc(it.id).delete(); map.closePopup(); }catch(e){ toast(mkErrText(e,'delete'),10000); } return; }
   MK.items=MK.items.filter(x=>x.id!==it.id); mkLocalSave(MK.items.map(x=>Object.assign({id:x.id},mkToDoc(x)))); mkRedraw(); map.closePopup(); }
 async function mkSignIn(){ try{ await MK.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }catch(e){ if(/popup-closed|cancelled-popup/.test(e.code||'')) return; toast(/popup-blocked/.test(e.code||'')?'Your browser blocked the Google sign-in window. Allow pop-ups for this site (icon at the right of the address bar), then click Sign in again.':'Sign-in failed: '+e.message,9000); } }
 async function mkUploadLocal(){ const loc=mkLocalLoad(); if(!loc.length||MK.mode!=='cloud'||!MK.user) return; let n=0;
@@ -1502,7 +1506,7 @@ function mkForm(it){ // it = existing mark, or a new draft (no id)
   f.querySelector('#mkCancel').onclick=mkFormClose;
   f.querySelector('#mkSave').onclick=async()=>{ e.name=f.querySelector('#mkN').value.trim(); e.note=f.querySelector('#mkNote').value.trim();
     if(!e.name){ toast('Give the mark a name.'); f.querySelector('#mkN').focus(); return; }
-    const b=f.querySelector('#mkSave'); b.disabled=true; b.textContent='Saving…'; const ok=await mkSaveItem(e); if(ok){ map.closePopup(); MK.color=e.color; MK.w=e.w; MK.dash=e.dash; mkFormClose(); toast(`Saved "${e.name}".`); } else { b.disabled=false; b.textContent='Save'; } };
+    const b=f.querySelector('#mkSave'); b.disabled=true; b.textContent='Saving…'; const ok=await mkSaveItem(e); if(ok){ map.closePopup(); MK.color=e.color; MK.w=e.w; MK.dash=e.dash; mkFormClose(); toast(`Saved "${e.name}".`); } else { b.disabled=false; b.textContent='Save'; let er=f.querySelector('.mkErr'); if(!er){ er=document.createElement('div'); er.className='mkErr'; er.style.cssText='color:#a33;font-size:11px;margin-top:4px'; f.appendChild(er); } er.textContent=MK.lastErr||'Saving failed.'; } };
   mkPreviewDraft(); setTimeout(()=>f.querySelector('#mkN').focus(),50); f.scrollIntoView({block:'nearest'}); }
 function mkPreviewDraft(){ if(MK.draft){ map.removeLayer(MK.draft); MK.draft=null; } const e=MK.editing; if(!e) return; MK.draft=mkShape(Object.assign({},e,{name:''})).addTo(map); }
 function mkFormClose(){ MK.editing=null; if(MK.draft){ map.removeLayer(MK.draft); MK.draft=null; } const f=document.getElementById('mkForm'); f.style.display='none'; f.innerHTML=''; }
